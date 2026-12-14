@@ -1,4 +1,5 @@
 mod commands;
+mod fetch_url;
 
 use std::{
     env,
@@ -17,6 +18,8 @@ use indicatif::{ProgressBar, ProgressStyle};
 use serde::{Deserialize, Serialize};
 use tokio::{io::AsyncWriteExt, process::Command};
 use uuid::Uuid;
+
+const MAX_TOOL_ROUNDS: usize = 12;
 
 #[derive(Parser)]
 #[command(name = "kyledex", version, about = "A conversational command-line assistant")]
@@ -110,6 +113,11 @@ struct ChatResponse {
 #[derive(Deserialize)]
 struct Choice {
     message: Message,
+}
+
+#[derive(Deserialize)]
+struct FetchUrlArguments {
+    url: String,
 }
 
 #[tokio::main]
@@ -344,6 +352,18 @@ async fn interactive(
         if matches!(input, "/exit" | "/quit") {
             break;
         }
+        if input == "/commands" {
+            print_commands();
+            continue;
+        }
+        if input == "/find_commands" {
+            print_find_commands();
+            continue;
+        }
+        if input == "/docker_commands" {
+            print_docker_commands();
+            continue;
+        }
 
         converse(
             api_key,
@@ -359,6 +379,216 @@ async fn interactive(
     }
 
     Ok(())
+}
+
+fn print_commands() {
+    println!(
+        "{}",
+        r#"COMMAND PAGES
+
+  /find_commands   Find files and search source code
+  /docker_commands Inspect and manage Docker containers
+  /commands        Show this list
+  /exit, /quit     Leave KyleDex
+"#
+    );
+}
+
+fn print_find_commands() {
+    println!(
+        "{}",
+        r#"FINDING CODE CHEAT SHEET
+
+SEARCH FILE CONTENTS WITH rg
+
+  rg 'text' .
+      Search every file below the current directory.
+
+  rg -n -i 'special event' .
+      -n  Show line numbers
+      -i  Ignore uppercase/lowercase differences
+
+  rg -n -C 5 'callback|analytic' src
+      -C 5  Show five lines before and after each match
+      |     Means "or" inside this regular expression
+
+  rg -l -i 'urban[-_ ]?net|urbannet' .
+      -l       Print only names of matching files
+      [-_ ]?  Match an optional dash, underscore, or space
+
+  rg -n --hidden --glob '!**/.git/**' 'pattern' .
+      --hidden  Include hidden files
+      --glob    Include or exclude matching paths
+      !         Exclude the following glob
+
+LIST PROJECT FILES
+
+  rg --files
+      Quickly list files that ripgrep would search.
+
+  rg --files -g '*.rs'
+      List only Rust files.
+
+  find . -type f -name '*.java'
+      .        Start in the current directory
+      -type f  Return files
+      -name    Match file names
+
+READ PART OF A FILE
+
+  sed -n '1,240p' path/to/file
+      Print lines 1 through 240 without changing the file.
+
+  sed -n '240,520p' path/to/file
+      Print the next section of a long file.
+
+INSPECT GIT
+
+  git status --short --branch
+      Show the branch and a compact list of changed files.
+
+  git -C web status --short --branch
+      Run Git as though the web directory were current.
+
+  git submodule status --recursive
+      Show every nested Git submodule and its checked-out commit.
+
+COMBINE COMMANDS
+
+  rg -l -i 'pattern' src | sort
+      |   Send the first command's output into the second command
+      sort  Put the matching file names in order
+
+  git status --short --branch && git submodule status --recursive
+      &&  Run the second command only if the first succeeds
+
+  command 2>/dev/null
+      Hide error output. Use carefully: useful errors will also disappear.
+
+QUOTING
+
+  'single quotes'
+      Keep spaces and regular-expression characters together as one argument.
+
+  "double quotes"
+      Also keep text together, but allow shell variables such as $name.
+
+Tip: build a complicated command one piece at a time. Run the simplest
+search first, inspect its output, and then add flags, paths, pipes, or filters.
+"#
+    );
+}
+
+fn print_docker_commands() {
+    println!(
+        "{}",
+        r#"DOCKER COMMANDS CHEAT SHEET
+
+LIST CONTAINERS
+
+  docker ps
+      Show running containers.
+
+  docker ps -a
+      -a  Include stopped containers.
+
+  docker ps --filter name=urban
+      --filter  Show only containers matching a condition.
+
+  docker ps --filter name=urban \
+    --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
+      --format  Choose the displayed container fields.
+      table     Include column headings.
+      \t        Insert a tab between columns.
+
+  docker ps --format \
+    'table {{.Names}}\t{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.service"}}'
+      Show each container's name, Compose project, and Compose service.
+
+COMMON FORMAT FIELDS
+
+  {{.ID}}       Short container ID
+  {{.Names}}    Container name
+  {{.Image}}    Image name
+  {{.Status}}   Current status
+  {{.Ports}}    Published ports
+  {{.Labels}}   Container labels
+
+INSPECT DETAILS
+
+  docker inspect container_name
+      Show detailed JSON configuration and runtime information.
+
+  docker inspect --format '{{.State.Status}}' container_name
+      Print one value from the inspection data.
+
+  docker inspect --format '{{json .State.Health}}' container_name
+      Print the container's health-check information as JSON.
+
+READ LOGS
+
+  docker logs container_name
+      Show the container's logs.
+
+  docker logs --tail 100 container_name
+      Show only the latest 100 lines.
+
+  docker logs --since 10m container_name
+      Show logs written during the last ten minutes.
+
+  docker logs -f container_name
+      -f  Follow new log output. Press Ctrl-C to stop following.
+
+DOCKER COMPOSE
+
+  docker compose ps
+      Show containers belonging to the current Compose project.
+
+  docker compose logs --tail 100 service_name
+      Show the latest logs for one Compose service.
+
+  docker compose logs -f service_name
+      Follow new logs for one Compose service.
+
+OPEN A SHELL
+
+  docker exec -it container_name sh
+      Open an interactive shell inside a running container.
+
+  docker compose exec service_name sh
+      Open a shell in a running Compose service container.
+
+  -i  Keep standard input open
+  -t  Allocate an interactive terminal
+
+IMAGES AND BUILDS
+
+  docker images
+      List locally available images.
+
+  docker build -t image_name:tag .
+      Build an image from the current directory.
+      -t  Assign the image a name and tag.
+
+COMMANDS THAT CHANGE STATE
+
+  docker compose up -d
+      Create and start the project's services in the background.
+
+  docker compose restart service_name
+      Restart one Compose service.
+
+  docker compose stop
+      Stop the project's containers without removing them.
+
+  docker compose down
+      Stop and remove the project's containers and network.
+
+Be especially careful with docker compose down, docker rm, docker rmi,
+and commands using --force or volume-removal flags. Inspect names and the
+current Compose project before running commands that remove resources.
+"#
+    );
 }
 
 async fn converse(
@@ -447,11 +677,29 @@ async fn converse(
                 }
             }
         }),
+        serde_json::json!({
+            "type": "function",
+            "function": {
+                "name": "fetch_url",
+                "description": "Fetch a public HTTP or HTTPS URL and return readable text. Use sparingly and prefer authoritative sources.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "url": {
+                            "type": "string",
+                            "description": "Public HTTP or HTTPS URL to fetch."
+                        }
+                    },
+                    "required": ["url"],
+                    "additionalProperties": false
+                }
+            }
+        })
     ];
 
     let mut failed_tool_calls = std::collections::HashSet::new();
 
-    for tool_round in 0..=8 {
+    for tool_round in 0..=MAX_TOOL_ROUNDS {
         let spinner = ProgressBar::new_spinner();
         spinner.set_style(ProgressStyle::with_template("{spinner:.cyan} thinking")?);
         spinner.enable_steady_tick(Duration::from_millis(80));
@@ -533,6 +781,12 @@ async fn converse(
                 "git_diff" => read_git_diff(workspace).await,
                 name => Err(anyhow::anyhow!("unsupported tool: {name}")),
                 }
+                "fetch_url" => {
+                    let arguments: FetchUrlArguments =
+                        serde_json::from_str(&tool_call.function.arguments)
+                            .context("invalid arguments for fetch_url")?;
+                    fetch_url::fetch_url(&arguments.url)
+                }
             };
 
             let failed = result.is_err();
@@ -571,34 +825,47 @@ async fn request_completion(
     messages: &[Message],
     tools: &[serde_json::Value],
 ) -> Result<Message> {
-    let response = reqwest::Client::new()
-        .post(format!("{}/chat/completions", base_url.trim_end_matches('/')))
-        .bearer_auth(api_key)
-        .json(&ChatRequest {
-            model,
-            messages,
-            stream: false,
-            tools,
-            tool_choice: "auto",
-        })
-        .send()
-        .await
-        .context("could not reach Forerunner")?;
+    for attempt in 0..2 {
+        let result = async {
+            let response = reqwest::Client::new()
+                .post(format!("{}/chat/completions", base_url.trim_end_matches('/')))
+                .bearer_auth(api_key)
+                .json(&ChatRequest {
+                    model,
+                    messages,
+                    stream: false,
+                    tools,
+                    tool_choice: "auto",
+                })
+                .send()
+                .await
+                .context("could not reach Forerunner")?;
 
-    let status = response.status();
-    let body = response.text().await.context("could not read the response")?;
-    if !status.is_success() {
-        bail!("Forerunner returned {status}: {body}");
+            let status = response.status();
+            let body = response.text().await.context("could not read the response")?;
+            if !status.is_success() {
+                bail!("Forerunner returned {status}: {body}");
+            }
+
+            let response: ChatResponse = serde_json::from_str(&body)
+                .context("Forerunner returned an unexpected response")?;
+            response
+                .choices
+                .into_iter()
+                .next()
+                .map(|choice| choice.message)
+                .context("Forerunner returned no completion choices")
+        }
+        .await;
+
+        match result {
+            Ok(message) => return Ok(message),
+            Err(error) if attempt == 1 => return Err(error),
+            Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
+        }
     }
 
-    let response: ChatResponse =
-        serde_json::from_str(&body).context("Forerunner returned an unexpected response")?;
-    response
-        .choices
-        .into_iter()
-        .next()
-        .map(|choice| choice.message)
-        .context("Forerunner returned no completion choices")
+    unreachable!()
 }
 
 fn read_workspace_file(workspace: &Path, path: &str) -> Result<String> {
@@ -801,3 +1068,13 @@ fn append_record(path: &Path, record: &SessionRecord) -> Result<()> {
     writeln!(file)?;
     Ok(())
 }
+
+// let default_instructions = Message {
+//     role: "system".to_owned(),
+//     content: Some(
+//         "Use as few tool calls as possible. Prefer targeted searches and small file reads. Avoid reading entire files unless necessary. Use fetch_url sparingly. Fetch only public HTTP or HTTPS URLs. Prefer one authoritative page over multiple pages. When you have enough information, stop calling tools and answer directly."
+//             .to_owned(),
+//     ),
+//     tool_calls: Vec::new(),
+//     tool_call_id: None,
+// };
